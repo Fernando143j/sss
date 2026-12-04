@@ -31,9 +31,65 @@ for _, v in pairs(TargetParent:GetChildren()) do
     if v.Name == "BymaxUILib" then v:Destroy() end
 end
 
--- ==============================================================================
--- RESPONSIVE CORE
--- ==============================================================================
+function Library.GetUserName()
+    local lp = Players.LocalPlayer
+    return (lp and (lp.DisplayName or lp.Name)) or "desconocido"
+end
+
+function Library.GetAccountAge()
+    local lp = Players.LocalPlayer
+    if not lp then return "? dias" end
+    local ok, days = pcall(function() return lp.AccountAge end)
+    if ok and type(days) == "number" then
+        return tostring(days) .. " dias"
+    end
+    return "? dias"
+end
+
+function Library.GetExecutor()
+    local name = nil
+    if type(identifyexecutor) == "function" then
+        local ok, res = pcall(identifyexecutor)
+        if ok and type(res) == "string" and res ~= "" then name = res end
+    end
+    if not name and type(getexecutorname) == "function" then
+        local ok, res = pcall(getexecutorname)
+        if ok and type(res) == "string" and res ~= "" then name = res end
+    end
+    if not name then
+        if syn then name = "Synapse"
+        elseif KRNL_LOADED then name = "Krnl"
+        elseif fluxus then name = "Fluxus"
+        elseif DELTA_URL or delta then name = "Delta"
+        elseif is_sirhurt_closure then name = "SirHurt"
+        elseif BEDLESS then name = "Bedless"
+        elseif NEKO or neko then name = "Neko"
+        elseif type(wave) == "table" and wave.execute then name = "Wave"
+        elseif getgenv then name = "Executor generico"
+        end
+    end
+    return name or "desconocido"
+end
+
+function Library.GetFriends(callback)
+    callback = type(callback) == "function" and callback or nil
+    task.spawn(function()
+        local lp = Players.LocalPlayer
+        local count = nil
+        if lp then
+            local ok, list = pcall(function()
+                return Players:GetFriendsAsync(lp.UserId)
+            end)
+            if ok and list then
+                local ok2, page = pcall(function() return list:GetCurrentPage() end)
+                if ok2 and type(page) == "table" then count = #page end
+            end
+        end
+        if callback then callback(count) end
+        return count
+    end)
+end
+
 local function GetViewport()
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -47,9 +103,6 @@ local function FitScale(baseW, baseH, margin, minScale, maxScale)
     return math.clamp(s, minScale or 0.5, maxScale or 1)
 end
 
--- ==============================================================================
--- SMOOTH NOTIFICATION SYSTEM
--- ==============================================================================
 local NotifGui = Instance.new("ScreenGui")
 NotifGui.Name = "BymaxNotif"
 NotifGui.Parent = TargetParent
@@ -152,9 +205,6 @@ function Library:Notify(title, text, duration)
     end)
 end
 
--- ==============================================================================
--- MAIN LIBRARY CORE
--- ==============================================================================
 function Library:CreateWindow(title, wmText, options)
     options = options or {}
     local WindowData = {}
@@ -249,32 +299,11 @@ function Library:CreateWindow(title, wmText, options)
         ClampToScreen()
     end)
 
-    if isMobile then
-        local MobileToggleBtn = Instance.new("TextButton")
-        MobileToggleBtn.Name = "MobileToggle"
-        MobileToggleBtn.Size = UDim2.new(0, 50, 0, 50)
-        MobileToggleBtn.Position = UDim2.new(1, -70, 0, 15)
-        MobileToggleBtn.BackgroundColor3 = Library.Theme.DarkBG
-        MobileToggleBtn.TextColor3 = Library.Theme.Accent
-        MobileToggleBtn.Font = Enum.Font.Code
-        MobileToggleBtn.TextSize = 13
-        MobileToggleBtn.Text = "MENU"
-        MobileToggleBtn.Active = true
-        MobileToggleBtn.Draggable = true
-        MobileToggleBtn.Parent = ScreenGui
-        Instance.new("UICorner", MobileToggleBtn).CornerRadius = UDim.new(0, 8)
-        Instance.new("UIStroke", MobileToggleBtn).Color = Library.Theme.Border
-
-        MobileToggleBtn.MouseButton1Click:Connect(function()
+    UIS.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == WindowData.MenuBind then
             WindowData:Toggle()
-        end)
-    else
-        UIS.InputBegan:Connect(function(input, gameProcessed)
-            if not gameProcessed and input.KeyCode == WindowData.MenuBind then
-                WindowData:Toggle()
-            end
-        end)
-    end
+        end
+    end)
 
     local WatermarkBG = Instance.new("Frame")
     WatermarkBG.AutomaticSize = Enum.AutomaticSize.X
@@ -412,33 +441,13 @@ function Library:CreateWindow(title, wmText, options)
     TitleText.TextTruncate = Enum.TextTruncate.AtEnd
     TitleText.Parent = TitleBar
 
-    -- ==========================================================================
-    -- HEADER: avatar circular al centro + link a la derecha
-    -- ==========================================================================
     local Header = {
         Padding = 12,                                  -- px entre el link y el borde
-        AvatarRatio = 0.80,                            -- fraccion de la altura de la barra
         Avatar = true,
         UserId = Players.LocalPlayer.UserId,
         DiscordText = nil,
         DiscordUrl = nil
     }
-
-    local HeaderAvatar = Instance.new("ImageLabel")
-    HeaderAvatar.Name = "HeaderAvatar"
-    HeaderAvatar.AnchorPoint = Vector2.new(0.5, 0.5)
-    HeaderAvatar.Position = UDim2.new(0.5, 0, 0.5, 0)
-    HeaderAvatar.Size = UDim2.fromOffset(20, 20)
-    HeaderAvatar.BackgroundColor3 = Library.Theme.ItemBG
-    HeaderAvatar.BorderSizePixel = 0
-    HeaderAvatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
-    HeaderAvatar.ScaleType = Enum.ScaleType.Crop
-    HeaderAvatar.ZIndex = 4
-    HeaderAvatar.Parent = TitleBar
-    Instance.new("UICorner", HeaderAvatar).CornerRadius = UDim.new(1, 0)
-    local HeaderAvatarStroke = Instance.new("UIStroke", HeaderAvatar)
-    HeaderAvatarStroke.Color = Library.Theme.Accent
-    HeaderAvatarStroke.Thickness = 1
 
     local HeaderLink = Instance.new("TextButton")
     HeaderLink.Name = "HeaderLink"
@@ -462,21 +471,7 @@ function Library:CreateWindow(title, wmText, options)
     HeaderLinkPad.PaddingLeft = UDim.new(0, 10)
     HeaderLinkPad.Parent = HeaderLink
 
-    local function HeaderAvatarSize()
-        local design = TitleBar.Size.Y.Offset
-        if design > 0 and TitleBar.Size.Y.Scale == 0 then
-            return math.max(10, math.floor(design * Header.AvatarRatio))
-        end
-        local h = TitleBar.AbsoluteSize.Y
-        if h > 0 then return math.max(10, math.floor(h * Header.AvatarRatio)) end
-        return 20
-    end
-
     local function FitHeader()
-        local d = HeaderAvatarSize()
-        HeaderAvatar.Size = UDim2.fromOffset(d, d)
-        HeaderAvatar.Visible = Header.Avatar and true or false
-
         local barW = TitleBar.AbsoluteSize.X
         if barW <= 0 then barW = 520 end
 
@@ -486,8 +481,8 @@ function Library:CreateWindow(title, wmText, options)
             if linkW <= 0 then linkW = (#Header.DiscordText * 8) + 20 end
         end
 
-        local avW = HeaderAvatar.Visible and d or 0
-        local leftLimit = (avW > 0) and ((barW * 0.5) - (avW * 0.5) - 8) or barW
+        local avW = 0
+        local leftLimit = barW
         local rightLimit = barW - Header.Padding - linkW - 8
         local w = math.max(30, math.min(leftLimit, rightLimit) - 10)
         TitleText.Size = UDim2.new(0, w, 1, 0)
@@ -505,14 +500,9 @@ function Library:CreateWindow(title, wmText, options)
     end
 
     function WindowData:SetAvatar(userId)
-        if userId == false then
-            Header.Avatar = false
-        else
-            Header.Avatar = true
+        if userId ~= false and userId ~= nil then
             Header.UserId = tonumber(userId) or Players.LocalPlayer.UserId
-            HeaderAvatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
         end
-        FitHeader()
         if RefreshOpenIcon then RefreshOpenIcon() end
         return WindowData
     end
@@ -535,9 +525,6 @@ function Library:CreateWindow(title, wmText, options)
     TitleBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitHeader)
     task.defer(FitHeader)
 
-    -- ==========================================================================
-    -- MINIMIZE + BOTON FLOTANTE (estilo windows ui)
-    -- ==========================================================================
     local MinBtn = Instance.new("TextButton")
     MinBtn.Name = "MinimizeButton"
     MinBtn.AnchorPoint = Vector2.new(1, 0.5)
@@ -586,8 +573,6 @@ function Library:CreateWindow(title, wmText, options)
     OpenStroke.Color = Library.Theme.Accent
     OpenStroke.Thickness = 1
 
-    -- medidas del pill: foto a la izquierda, nombre aparte. sin UIPadding,
-    -- porque UIPadding tambien desplaza a los hijos y montaba la foto sobre el texto
     local OPEN_ICON_PAD   = 9                          -- margen izquierdo
     local OPEN_ICON_SIZE  = 22                         -- diametro de la foto
     local OPEN_GAP        = 14                         -- aire entre foto y nombre
@@ -646,8 +631,6 @@ function Library:CreateWindow(title, wmText, options)
         return WindowData
     end
 
-    -- fade helper: guarda las transparencias base para poder volver exacto.
-    -- el cache evita capturar valores a medio fade como si fueran los originales
     local visualCache = nil
 
     local function CaptureVisuals(force)
@@ -687,8 +670,6 @@ function Library:CreateWindow(title, wmText, options)
         end
     end
 
-    -- cada fade usa su propio driver y su propio token: abrir mientras se cierra
-    -- cancela el fade anterior en vez de pelearse con el
     local fadeToken = 0
 
     local function FadeTo(list, from, to, duration, style, dir)
@@ -744,7 +725,6 @@ function Library:CreateWindow(title, wmText, options)
         isMinimized = true
         local list = CaptureVisuals()
         task.spawn(function()
-            -- solo fade: el UIScale se queda quieto, si no el texto se reescala
             local done = FadeTo(list, 0, 1, 0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
             if not done or not isMinimized then return end
             MainFrame.Visible = false
@@ -762,7 +742,6 @@ function Library:CreateWindow(title, wmText, options)
         isMinimized = false
         local list = CaptureVisuals()
 
-        -- tamano final desde el primer frame: la ventana nunca entra chica
         MainScale.Scale = baseScale
         ApplyFade(list, 1)                  -- invisible antes de mostrarse
         MainFrame.Visible = true
@@ -786,7 +765,6 @@ function Library:CreateWindow(title, wmText, options)
 
     MinBtn.Activated:Connect(function() WindowData:Minimize() end)
 
-    -- el pill se puede arrastrar: solo cuenta el movimiento mientras esta apretado
     local pressing = false
     local dragMoved = 0
     local lastOpen = 0
@@ -823,7 +801,6 @@ function Library:CreateWindow(title, wmText, options)
     OpenButton.Activated:Connect(TryOpen)
     OpenButton.MouseButton1Click:Connect(TryOpen)
 
-    -- el boton flotante tampoco se sale de la pantalla al arrastrarlo
     local openClampAccum = 0
     RunService.Heartbeat:Connect(function(dt)
         if not OpenButton.Visible then return end
@@ -925,8 +902,6 @@ function Library:CreateWindow(title, wmText, options)
         RightLayout.Padding = UDim.new(0, 12)
         RightLayout.Parent = RightColumn
 
-        -- banda superior a todo el ancho: ahi van las imagenes/wallpapers.
-        -- las dos columnas bajan lo que mida la banda
         local TopBand = Instance.new("Frame")
         TopBand.Name = "TopBand"
         TopBand.Size = UDim2.new(0.98, 0, 0, 0)
@@ -1001,7 +976,6 @@ function Library:CreateWindow(title, wmText, options)
             local cleanName = gbName or ""
             if #cleanName > 30 then cleanName = cleanName:sub(1, 27) .. "..." end
 
-            -- sin nombre = solo el cuadro, sin barra de titulo (para wallpapers)
             if cleanName == "" then
                 TitleCont.Visible = false
                 GBLine.Visible = false
@@ -1034,8 +1008,6 @@ function Library:CreateWindow(title, wmText, options)
             Padding.PaddingBottom = UDim.new(0, 10)
             Padding.PaddingTop = UDim.new(0, 4)
 
-            -- FIX cuadro: en groupboxes sin titulo (wallpapers) el borde tenia
-            -- mucho aire de mas arriba y abajo; se lo compactamos
             if cleanName == "" then
                 ItemContainer.Position = UDim2.new(0, 0, 0, 5)
                 Padding.PaddingTop = UDim.new(0, 2)
@@ -1304,7 +1276,6 @@ function Library:CreateWindow(title, wmText, options)
                 BG.InputBegan:Connect(function(input)
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                         isDragging = true
-                        -- click seco tambien salta al punto, no solo el arrastre
                         if input.UserInputType == Enum.UserInputType.Touch then
                             FromX(input.Position.X)
                         else
@@ -1327,7 +1298,6 @@ function Library:CreateWindow(title, wmText, options)
                     end
                 end))
 
-                -- las conexiones globales se van con el slider
                 BG.Destroying:Connect(function()
                     for _, c in ipairs(conns) do c:Disconnect() end
                     conns = {}
@@ -1728,10 +1698,6 @@ function Library:CreateWindow(title, wmText, options)
                 end)
             end
 
-            -- ==================================================================
-            -- WALLPAPER: cuadro de imagen. descarga la url a workspace/Imagen/,
-            -- la reutiliza si ya existe y la muestra con Crop (sin deformar).
-            -- ==================================================================
             local function WallpaperAsset(url)
                 if type(url) ~= "string" or url == "" then return nil end
                 if not url:match("^https?://") then return url end      -- rbxassetid ya listo
@@ -1750,7 +1716,6 @@ function Library:CreateWindow(title, wmText, options)
                 local path = dir .. "/" .. base
 
                 if not isfile(path) then
-                    -- descarga con varios metodos: game:HttpGet y request como respaldo
                     local body = nil
 
                     local ok, res = pcall(function() return game:HttpGet(url) end)
@@ -1771,7 +1736,6 @@ function Library:CreateWindow(title, wmText, options)
                         return nil
                     end
 
-                    -- si el host devuelve un 404 en html, no es una imagen: no la guardes
                     local b1, b2, b3, b4 = body:byte(1, 4)
                     local isImage = (b1 == 137 and b2 == 80)      -- png
                         or (b1 == 255 and b2 == 216)               -- jpg
@@ -1811,12 +1775,9 @@ function Library:CreateWindow(title, wmText, options)
 
                 local aspect = tonumber(options.Aspect) or (16 / 9)
                 if aspect <= 0 then aspect = 16 / 9 end
-                -- ExactAspect = true respeta la proporcion que mande el script
-                -- (para iconos cuadrados); si no, el wallpaper nunca es mas alto que ancho/4
                 local exactAspect = options.ExactAspect and true or false
                 if aspect < 4 and not exactAspect then aspect = 4 end
 
-                -- Width = fraccion del ancho del groupbox (0.1 a 1). 1 = ancho completo
                 local widthScale = tonumber(options.Width) or 1
                 if widthScale <= 0 or widthScale > 1 then widthScale = 1 end
 
@@ -1829,9 +1790,6 @@ function Library:CreateWindow(title, wmText, options)
                 Holder.Parent = ItemContainer
                 Instance.new("UIStroke", Holder).Color = Library.Theme.Border
 
-                -- el alto sale del ancho: nunca deforma la imagen ni se sale del grupo
-                -- FIX: el alto se calcula a mano desde el ancho. El UIAspectRatioConstraint
-                -- con Size (1,0,0,0) colapsaba el cuadro a una linea (el "bug" del cuadro)
                 local function FitWall()
                     local w = ItemContainer.AbsoluteSize.X
                     if w <= 4 then
@@ -1840,7 +1798,6 @@ function Library:CreateWindow(title, wmText, options)
                     end
                     if w > 4 then
                         local boxW = math.floor(w * widthScale)
-                        -- centrado horizontal dentro del groupbox
                         Holder.Position = UDim2.new((1 - widthScale) / 2, 0, 0, 0)
                         Holder.Size = UDim2.new(0, boxW, 0, math.max(40, math.floor(boxW / aspect)))
                     end
@@ -1921,7 +1878,6 @@ function Library:CreateWindow(title, wmText, options)
         return TabData
     end
 
-    -- opciones pasadas a CreateWindow
     if options.Avatar ~= nil then WindowData:SetAvatar(options.Avatar) end
     if options.Discord then
         WindowData:SetDiscord(options.DiscordText or options.Discord, options.Discord)
