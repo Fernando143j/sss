@@ -1034,6 +1034,14 @@ function Library:CreateWindow(title, wmText, options)
             Padding.PaddingBottom = UDim.new(0, 10)
             Padding.PaddingTop = UDim.new(0, 4)
 
+            -- FIX cuadro: en groupboxes sin titulo (wallpapers) el borde tenia
+            -- mucho aire de mas arriba y abajo; se lo compactamos
+            if cleanName == "" then
+                ItemContainer.Position = UDim2.new(0, 0, 0, 5)
+                Padding.PaddingTop = UDim.new(0, 2)
+                Padding.PaddingBottom = UDim.new(0, 5)
+            end
+
             function GBData:CreateLabel(text)
                 local Lbl = Instance.new("TextLabel")
                 Lbl.Size = UDim2.new(1, 0, 0, 14)
@@ -1803,6 +1811,11 @@ function Library:CreateWindow(title, wmText, options)
 
                 local aspect = tonumber(options.Aspect) or (16 / 9)
                 if aspect <= 0 then aspect = 16 / 9 end
+                if aspect < 4 then aspect = 4 end
+
+                -- Width = fraccion del ancho del groupbox (0.1 a 1). 1 = ancho completo
+                local widthScale = tonumber(options.Width) or 1
+                if widthScale <= 0 or widthScale > 1 then widthScale = 1 end
 
                 local Holder = Instance.new("Frame")
                 Holder.Name = "Wallpaper"
@@ -1823,7 +1836,10 @@ function Library:CreateWindow(title, wmText, options)
                         w = p and p.AbsoluteSize.X or 0
                     end
                     if w > 4 then
-                        Holder.Size = UDim2.new(1, 0, 0, math.max(40, math.floor(w / aspect)))
+                        local boxW = math.floor(w * widthScale)
+                        -- centrado horizontal dentro del groupbox
+                        Holder.Position = UDim2.new((1 - widthScale) / 2, 0, 0, 0)
+                        Holder.Size = UDim2.new(0, boxW, 0, math.max(40, math.floor(boxW / aspect)))
                     end
                 end
                 ItemContainer:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitWall)
@@ -1871,8 +1887,20 @@ function Library:CreateWindow(title, wmText, options)
                 function Wall:SetAspect(a)
                     a = tonumber(a) or 16 / 9
                     if a > 0 then
+                        if a < 4 then a = 4 end
                         aspect = a
                         FitWall()
+                        pcall(UpdateCanvas)
+                    end
+                    return Wall
+                end
+
+                function Wall:SetWidth(frac)
+                    frac = tonumber(frac) or 1
+                    if frac > 0 and frac <= 1 then
+                        widthScale = frac
+                        FitWall()
+                        pcall(UpdateCanvas)
                     end
                     return Wall
                 end
