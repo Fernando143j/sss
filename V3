@@ -1811,7 +1811,10 @@ function Library:CreateWindow(title, wmText, options)
 
                 local aspect = tonumber(options.Aspect) or (16 / 9)
                 if aspect <= 0 then aspect = 16 / 9 end
-                if aspect < 4 then aspect = 4 end
+                -- ExactAspect = true respeta la proporcion que mande el script
+                -- (para iconos cuadrados); si no, el wallpaper nunca es mas alto que ancho/4
+                local exactAspect = options.ExactAspect and true or false
+                if aspect < 4 and not exactAspect then aspect = 4 end
 
                 -- Width = fraccion del ancho del groupbox (0.1 a 1). 1 = ancho completo
                 local widthScale = tonumber(options.Width) or 1
@@ -1887,7 +1890,7 @@ function Library:CreateWindow(title, wmText, options)
                 function Wall:SetAspect(a)
                     a = tonumber(a) or 16 / 9
                     if a > 0 then
-                        if a < 4 then a = 4 end
+                        if a < 4 and not exactAspect then a = 4 end
                         aspect = a
                         FitWall()
                         pcall(UpdateCanvas)
