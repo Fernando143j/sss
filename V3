@@ -1066,7 +1066,7 @@ function Library:CreateWindow(title, wmText, options)
             local GroupBox = Instance.new("Frame")
             GroupBox.Size = UDim2.new(1, 0, 0, 0)
             GroupBox.BackgroundColor3 = Library.Theme.DarkBG
-            GroupBox.BackgroundTransparency = Library.BackgroundEnabled and 0.45 or 0
+            GroupBox.BackgroundTransparency = 0
             GroupBox.BorderSizePixel = 0
             GroupBox.AutomaticSize = Enum.AutomaticSize.Y
             GroupBox.Parent = (side == "Top") and TopBand or ((side == "Right") and RightColumn or LeftColumn)
@@ -1083,7 +1083,7 @@ function Library:CreateWindow(title, wmText, options)
             TitleCont.Size = UDim2.new(0, 0, 0, 14)
             TitleCont.Position = UDim2.new(0, 12, 0, -7)
             TitleCont.BackgroundColor3 = Library.Theme.DarkBG
-            TitleCont.BackgroundTransparency = GroupBox.BackgroundTransparency
+            TitleCont.BackgroundTransparency = 0
             TitleCont.BorderSizePixel = 0
             TitleCont.ZIndex = 5
             TitleCont.Parent = GroupBox
