@@ -331,7 +331,7 @@ function Library:CreateWindow(title, wmText, options)
         BGImage.BackgroundColor3 = Library.Theme.MainBG
         BGImage.BackgroundTransparency = 0
         BGImage.BorderSizePixel = 0
-        BGImage.ScaleType = Enum.ScaleType.Crop          -- llena la ventana sin estirar (16:9 recomendado)
+        BGImage.ScaleType = Enum.ScaleType.Stretch        -- como Wind UI: la imagen completa llena la ventana
         BGImage.Image = ""
         BGImage.ZIndex = 0                                -- detras de todo lo demas
         BGImage.Parent = MainFrame
