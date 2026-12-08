@@ -101,6 +101,9 @@ local function FitScale(baseW, baseH, margin, minScale, maxScale)
     local vp = GetViewport()
     local s = math.min((vp.X - margin) / baseW, (vp.Y - margin) / baseH)
     return math.clamp(s, minScale or 0.5, maxScale or 1)
+end
+
+-- Descarga/cachea una imagen y la vuelve asset del executor (la usan el fondo de ventana y CreateWallpaper)
 local function WallpaperAsset(url)
     if type(url) ~= "string" or url == "" then return nil end
     if not url:match("^https?://") then return url end      -- rbxassetid ya listo
@@ -170,8 +173,6 @@ return nil
         warn("[Wallpaper] el executor no pudo convertir " .. path .. " en asset (getcustomasset)")
     end
     return asset
-end
-
 end
 
 local NotifGui = Instance.new("ScreenGui")
