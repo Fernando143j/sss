@@ -101,6 +101,77 @@ local function FitScale(baseW, baseH, margin, minScale, maxScale)
     local vp = GetViewport()
     local s = math.min((vp.X - margin) / baseW, (vp.Y - margin) / baseH)
     return math.clamp(s, minScale or 0.5, maxScale or 1)
+local function WallpaperAsset(url)
+    if type(url) ~= "string" or url == "" then return nil end
+    if not url:match("^https?://") then return url end      -- rbxassetid ya listo
+
+    local hasFS = (type(writefile) == "function") and (type(isfile) == "function")
+    if not hasFS then return url end                        -- sin filesystem: directo
+
+    local dir = "Imagen"
+    if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(dir) then
+        pcall(makefolder, dir)
+    end
+
+    local base = (url:match("^[^%?#]+") or url):match("([^/]+)$") or "wallpaper.png"
+    base = base:gsub("[^%w%._%-]", "_")
+    if not base:match("%.%w+$") then base = base .. ".png" end
+    local path = dir .. "/" .. base
+
+    if not isfile(path) then
+        local body = nil
+
+        local ok, res = pcall(function() return game:HttpGet(url) end)
+        if ok and type(res) == "string" and #res > 0 then body = res end
+
+        if not body then
+local reqFn = (syn and syn.request) or http_request or request
+if type(reqFn) == "function" then
+    local ok2, res2 = pcall(reqFn, { Url = url, Method = "GET" })
+    if ok2 and type(res2) == "table" and type(res2.Body) == "string" and #res2.Body > 0 then
+        body = res2.Body
+    end
+end
+        end
+
+        if not body or type(body) ~= "string" or #body < 8 then
+warn("[Wallpaper] no se pudo descargar: " .. tostring(url))
+return nil
+        end
+
+        local b1, b2, b3, b4 = body:byte(1, 4)
+        local isImage = (b1 == 137 and b2 == 80)      -- png
+or (b1 == 255 and b2 == 216)               -- jpg
+or (b1 == 71 and b2 == 73)                 -- gif
+or (b1 == 82 and b2 == 73 and b3 == 70)    -- webp (RIFF)
+or (b1 == 66 and b2 == 77)                 -- bmp
+        if not isImage then
+warn("[Wallpaper] la url no devolvio una imagen (404 o html): " .. tostring(url))
+return nil
+        end
+
+        if not pcall(writefile, path, body) then
+warn("[Wallpaper] no se pudo escribir " .. path)
+return nil
+        end
+    end
+
+    local asset
+    if type(getcustomasset) == "function" then
+        local ok, res = pcall(getcustomasset, path)
+        if ok and type(res) == "string" and res ~= "" then asset = res end
+    end
+    if not asset and type(getsynasset) == "function" then
+        local ok, res = pcall(getsynasset, path)
+        if ok and type(res) == "string" and res ~= "" then asset = res end
+    end
+
+    if not asset then
+        warn("[Wallpaper] el executor no pudo convertir " .. path .. " en asset (getcustomasset)")
+    end
+    return asset
+end
+
 end
 
 local NotifGui = Instance.new("ScreenGui")
@@ -227,6 +298,7 @@ function Library:CreateWindow(title, wmText, options)
     local BASE_H = isMobile and 300 or 480
     local MARGIN = isMobile and 40 or 90
 
+    local TitleBar, ContentArea    -- forward: los usa el fondo de ventana
     local MainFrame = Instance.new("Frame")
     MainFrame.Size = UDim2.fromOffset(BASE_W, BASE_H)
     MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -238,6 +310,47 @@ function Library:CreateWindow(title, wmText, options)
     MainFrame.Draggable = true
     MainFrame.Parent = ScreenGui
     Instance.new("UIStroke", MainFrame).Color = Library.Theme.Border
+
+    -- ================= FONDO DE LA VENTANA (estilo Wind UI) =================
+    -- options.Background = "nil" (o ausente) -> fondo normal, sin imagen
+    -- options.Background = "https://.../imagen.jpg" -> imagen 16:9 detras de todo
+    Library.BackgroundURL = nil
+    Library.BackgroundEnabled = false
+    if type(options.Background) == "string" and options.Background ~= "" and options.Background ~= "nil" then
+        Library.BackgroundURL = options.Background
+        Library.BackgroundEnabled = true
+    end
+
+    local BGImage
+    if Library.BackgroundEnabled then
+        BGImage = Instance.new("ImageLabel")
+        BGImage.Name = "WindowBackground"
+        BGImage.Size = UDim2.fromScale(1, 1)
+        BGImage.Position = UDim2.fromScale(0, 0)
+        BGImage.BackgroundColor3 = Library.Theme.MainBG
+        BGImage.BackgroundTransparency = 0
+        BGImage.BorderSizePixel = 0
+        BGImage.ScaleType = Enum.ScaleType.Crop          -- llena la ventana sin estirar (16:9 recomendado)
+        BGImage.Image = ""
+        BGImage.ZIndex = 0                                -- detras de todo lo demas
+        BGImage.Parent = MainFrame
+
+        task.spawn(function()
+            local asset = WallpaperAsset(Library.BackgroundURL)
+            if BGImage and BGImage.Parent then
+                if asset then
+                    BGImage.Image = asset
+                    -- el fondo ya cubre: se aclaran los paneles para que se vea la imagen
+                    MainFrame.BackgroundTransparency = 1
+                    ContentArea.BackgroundTransparency = 0.35
+                else
+                    Library.BackgroundEnabled = false     -- fallo la carga: vuelve el fondo solido
+                    MainFrame.BackgroundTransparency = 0
+                end
+            end
+        end)
+    end
+    -- =======================================================================
 
     local MainScale = Instance.new("UIScale")
     MainScale.Parent = MainFrame
@@ -423,9 +536,10 @@ function Library:CreateWindow(title, wmText, options)
         activeKeybinds[name].TextColor3 = state and Library.Theme.Accent or Color3.fromRGB(110, 110, 110)
     end
 
-    local TitleBar = Instance.new("Frame")
+    TitleBar = Instance.new("Frame")
     TitleBar.Size = UDim2.new(1, 0, 0, 25)
     TitleBar.BackgroundColor3 = Library.Theme.MainBG
+    TitleBar.BackgroundTransparency = Library.BackgroundEnabled and 0.3 or 0
     TitleBar.BorderSizePixel = 0
     TitleBar.Parent = MainFrame
 
@@ -840,10 +954,11 @@ function Library:CreateWindow(title, wmText, options)
     TabLayout.Padding = UDim.new(0, 15)
     TabLayout.Parent = TabBar
 
-    local ContentArea = Instance.new("Frame")
+    ContentArea = Instance.new("Frame")
     ContentArea.Size = UDim2.new(1, -20, 1, -70)
     ContentArea.Position = UDim2.new(0, 10, 0, 60)
     ContentArea.BackgroundColor3 = Library.Theme.DarkBG
+    ContentArea.BackgroundTransparency = Library.BackgroundEnabled and 0.35 or 0
     ContentArea.BorderSizePixel = 0
     ContentArea.ClipsDescendants = true
     ContentArea.Parent = MainFrame
@@ -950,6 +1065,7 @@ function Library:CreateWindow(title, wmText, options)
             local GroupBox = Instance.new("Frame")
             GroupBox.Size = UDim2.new(1, 0, 0, 0)
             GroupBox.BackgroundColor3 = Library.Theme.DarkBG
+            GroupBox.BackgroundTransparency = Library.BackgroundEnabled and 0.45 or 0
             GroupBox.BorderSizePixel = 0
             GroupBox.AutomaticSize = Enum.AutomaticSize.Y
             GroupBox.Parent = (side == "Top") and TopBand or ((side == "Right") and RightColumn or LeftColumn)
@@ -966,6 +1082,7 @@ function Library:CreateWindow(title, wmText, options)
             TitleCont.Size = UDim2.new(0, 0, 0, 14)
             TitleCont.Position = UDim2.new(0, 12, 0, -7)
             TitleCont.BackgroundColor3 = Library.Theme.DarkBG
+            TitleCont.BackgroundTransparency = GroupBox.BackgroundTransparency
             TitleCont.BorderSizePixel = 0
             TitleCont.ZIndex = 5
             TitleCont.Parent = GroupBox
@@ -1698,77 +1815,7 @@ function Library:CreateWindow(title, wmText, options)
                 end)
             end
 
-            local function WallpaperAsset(url)
-                if type(url) ~= "string" or url == "" then return nil end
-                if not url:match("^https?://") then return url end      -- rbxassetid ya listo
-
-                local hasFS = (type(writefile) == "function") and (type(isfile) == "function")
-                if not hasFS then return url end                        -- sin filesystem: directo
-
-                local dir = "Imagen"
-                if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(dir) then
-                    pcall(makefolder, dir)
-                end
-
-                local base = (url:match("^[^%?#]+") or url):match("([^/]+)$") or "wallpaper.png"
-                base = base:gsub("[^%w%._%-]", "_")
-                if not base:match("%.%w+$") then base = base .. ".png" end
-                local path = dir .. "/" .. base
-
-                if not isfile(path) then
-                    local body = nil
-
-                    local ok, res = pcall(function() return game:HttpGet(url) end)
-                    if ok and type(res) == "string" and #res > 0 then body = res end
-
-                    if not body then
-                        local reqFn = (syn and syn.request) or http_request or request
-                        if type(reqFn) == "function" then
-                            local ok2, res2 = pcall(reqFn, { Url = url, Method = "GET" })
-                            if ok2 and type(res2) == "table" and type(res2.Body) == "string" and #res2.Body > 0 then
-                                body = res2.Body
-                            end
-                        end
-                    end
-
-                    if not body or type(body) ~= "string" or #body < 8 then
-                        warn("[Wallpaper] no se pudo descargar: " .. tostring(url))
-                        return nil
-                    end
-
-                    local b1, b2, b3, b4 = body:byte(1, 4)
-                    local isImage = (b1 == 137 and b2 == 80)      -- png
-                        or (b1 == 255 and b2 == 216)               -- jpg
-                        or (b1 == 71 and b2 == 73)                 -- gif
-                        or (b1 == 82 and b2 == 73 and b3 == 70)    -- webp (RIFF)
-                        or (b1 == 66 and b2 == 77)                 -- bmp
-                    if not isImage then
-                        warn("[Wallpaper] la url no devolvio una imagen (404 o html): " .. tostring(url))
-                        return nil
-                    end
-
-                    if not pcall(writefile, path, body) then
-                        warn("[Wallpaper] no se pudo escribir " .. path)
-                        return nil
-                    end
-                end
-
-                local asset
-                if type(getcustomasset) == "function" then
-                    local ok, res = pcall(getcustomasset, path)
-                    if ok and type(res) == "string" and res ~= "" then asset = res end
-                end
-                if not asset and type(getsynasset) == "function" then
-                    local ok, res = pcall(getsynasset, path)
-                    if ok and type(res) == "string" and res ~= "" then asset = res end
-                end
-
-                if not asset then
-                    warn("[Wallpaper] el executor no pudo convertir " .. path .. " en asset (getcustomasset)")
-                end
-                return asset
-            end
-
+            -- WallpaperAsset vive a nivel de libreria (arriba), lo usa el fondo de la ventana y CreateWallpaper
             function GBData:CreateWallpaper(options)
                 options = options or {}
                 local Wall = {}
