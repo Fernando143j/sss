@@ -31,6 +31,14 @@ for _, v in pairs(TargetParent:GetChildren()) do
     if v.Name == "BymaxUILib" then v:Destroy() end
 end
 
+-- ============ RESOLVER ALIAS DE EXECUTOR (FIX SILENCIOSO) ============
+local _writefile      = writefile      or (syn and syn.writefile)      or (fluxus and fluxus.writefile)      or (getgenv and getgenv().writefile)
+local _isfile         = isfile         or (syn and syn.isfile)         or (fluxus and fluxus.isfile)         or (getgenv and getgenv().isfile)
+local _isfolder       = isfolder       or (syn and syn.isfolder)       or (fluxus and fluxus.isfolder)       or (getgenv and getgenv().isfolder)
+local _makefolder     = makefolder     or (syn and syn.makefolder)     or (fluxus and fluxus.makefolder)     or (getgenv and getgenv().makefolder)
+local _getcustomasset = getcustomasset or (syn and syn.getcustomasset) or (fluxus and fluxus.getcustomasset) or getsynasset
+-- ====================================================================
+
 function Library.GetUserName()
     local lp = Players.LocalPlayer
     return (lp and (lp.DisplayName or lp.Name)) or "desconocido"
@@ -103,8 +111,6 @@ local function FitScale(baseW, baseH, margin, minScale, maxScale)
     return math.clamp(s, minScale or 0.5, maxScale or 1)
 end
 
--- Descarga/cachea una imagen y la vuelve asset del executor (la usan el fondo de ventana y CreateWallpaper)
--- Texto con colores estilo \azulHola\ o \rainbowTexto\ (labels, titulos, toggles y notificaciones)
 local StyledTextColors = {
     azul = "#4DA3FF",         a = "#4DA3FF",
     amarillo = "#FFD94A",     y = "#FFD94A",
@@ -183,34 +189,23 @@ local function SetStyledText(label, raw)
     end
 end
 
--- ================= WALLPAPER (3 fixes aplicados) =================
--- fix 1: solo acepta png/jpg (webp/bmp/gif pasan el check pero Roblox no los
---        decodifica via getcustomasset -> asset "valido" que no pinta nada)
--- fix 2: sin writefile/isfile ya NO devuelve la url cruda (Image no acepta
---        urls http, solo rbxassetid/rbxthumb/rbxasset -> fallo silencioso)
--- fix 3: dedup por path con coroutine.yield/task.spawn -> si Background y
---        CreateWallpaper piden el mismo archivo casi al mismo tick, el
---        segundo espera al primero en vez de pisarle el writefile a mitad
---        de escritura (eso rompia getcustomasset sin tirar error)
 local wallpaperLastError = nil
-local wallpaperInFlight = {}  -- path -> { done, asset, err, waiters = {thread,...} }
-
 local function WallpaperAsset(url)
     wallpaperLastError = nil
     if type(url) ~= "string" or url == "" then return nil end
     if not url:match("^https?://") then return url end      -- rbxassetid ya listo
 
-    local hasFS = (type(writefile) == "function") and (type(isfile) == "function")
+    local hasFS = (type(_writefile) == "function") and (type(_isfile) == "function")
     if not hasFS then
         wallpaperLastError = "tu executor no tiene writefile/isfile, no puede descargar la foto"
-        return nil   -- antes: return url (falso positivo, Image no renderiza urls http)
+        return url
     end
 
     local dir = "Imagen"
-    if type(makefolder) == "function" then
+    if type(_makefolder) == "function" then
         pcall(function()
-            if type(isfolder) ~= "function" or not isfolder(dir) then
-                makefolder(dir)
+            if type(_isfolder) ~= "function" or not _isfolder(dir) then
+                _makefolder(dir)
             end
         end)
     end
@@ -220,32 +215,7 @@ local function WallpaperAsset(url)
     if not base:match("%.%w+$") then base = base .. ".png" end
     local path = dir .. "/" .. base
 
-    -- dedup: si ya hay una descarga/escritura en curso para este path, suscribite y esperá
-    local existing = wallpaperInFlight[path]
-    if existing then
-        if existing.done then
-            wallpaperLastError = existing.err
-            return existing.asset
-        end
-        table.insert(existing.waiters, coroutine.running())
-        coroutine.yield()
-        wallpaperLastError = existing.err
-        return existing.asset
-    end
-
-    local job = { done = false, asset = nil, err = nil, waiters = {} }
-    wallpaperInFlight[path] = job
-
-    local function finish(asset, err)
-        job.asset, job.err, job.done = asset, err, true
-        wallpaperLastError = err
-        for _, th in ipairs(job.waiters) do
-            task.spawn(th)
-        end
-        task.delay(5, function() wallpaperInFlight[path] = nil end)
-    end
-
-    if not isfile(path) then
+    if not _isfile(path) then
         local body = nil
 
         local ok, res = pcall(function() return game:HttpGet(url) end)
@@ -263,30 +233,32 @@ local function WallpaperAsset(url)
 
         if not body or type(body) ~= "string" or #body < 8 then
             warn("[Wallpaper] no se pudo descargar: " .. tostring(url))
-            finish(nil, "no se pudo descargar la foto (revisa la url o la conexion)")
+            wallpaperLastError = "no se pudo descargar la foto (revisa la url o la conexion)"
             return nil
         end
 
-        local b1, b2 = body:byte(1, 2)
-        -- solo png/jpg: Roblox no decodifica webp/bmp/gif como textura via getcustomasset
+        local b1, b2, b3, b4 = body:byte(1, 4)
         local isImage = (b1 == 137 and b2 == 80)      -- png
-            or (b1 == 255 and b2 == 216)              -- jpg
+            or (b1 == 255 and b2 == 216)               -- jpg
+            or (b1 == 71 and b2 == 73)                 -- gif
+            or (b1 == 82 and b2 == 73 and b3 == 70)    -- webp (RIFF)
+            or (b1 == 66 and b2 == 77)                 -- bmp
         if not isImage then
-            warn("[Wallpaper] formato no soportado (necesita png o jpg): " .. tostring(url))
-            finish(nil, "la imagen no es png/jpg -- Roblox no la va a renderizar aunque se guarde")
+            warn("[Wallpaper] la url no devolvio una imagen (404 o html): " .. tostring(url))
+            wallpaperLastError = "la url no devolvio una imagen (404 o html)"
             return nil
         end
 
-        if not pcall(writefile, path, body) then
+        if not pcall(_writefile, path, body) then
             warn("[Wallpaper] no se pudo escribir " .. path)
-            finish(nil, "no se pudo guardar la foto en el executor")
+            wallpaperLastError = "no se pudo guardar la foto en el executor"
             return nil
         end
     end
 
     local asset
-    if type(getcustomasset) == "function" then
-        local ok, res = pcall(getcustomasset, path)
+    if type(_getcustomasset) == "function" then
+        local ok, res = pcall(_getcustomasset, path)
         if ok and type(res) == "string" and res ~= "" then asset = res end
     end
     if not asset and type(getsynasset) == "function" then
@@ -296,14 +268,10 @@ local function WallpaperAsset(url)
 
     if not asset then
         warn("[Wallpaper] el executor no pudo convertir " .. path .. " en asset (getcustomasset)")
-        finish(nil, "tu executor no pudo convertir la foto en asset (getcustomasset falló)")
-        return nil
+        wallpaperLastError = "tu executor no pudo convertir la foto en asset (getcustomasset falló)"
     end
-
-    finish(asset, nil)
     return asset
 end
--- ===================================================================
 
 local NotifGui = Instance.new("ScreenGui")
 NotifGui.Name = "BymaxNotif"
@@ -443,8 +411,6 @@ function Library:CreateWindow(title, wmText, options)
     Instance.new("UIStroke", MainFrame).Color = Library.Theme.Border
 
     -- ================= FONDO DE LA VENTANA (estilo Wind UI) =================
-    -- options.Background = "nil" (o ausente) -> fondo normal, sin imagen
-    -- options.Background = "https://.../imagen.jpg" -> imagen 16:9 detras de todo
     Library.BackgroundURL = nil
     Library.BackgroundEnabled = false
     if type(options.Background) == "string" and options.Background ~= "" and options.Background ~= "nil" then
@@ -461,9 +427,9 @@ function Library:CreateWindow(title, wmText, options)
         BGImage.BackgroundColor3 = Library.Theme.MainBG
         BGImage.BackgroundTransparency = 0
         BGImage.BorderSizePixel = 0
-        BGImage.ScaleType = Enum.ScaleType.Stretch        -- como Wind UI: la imagen completa llena la ventana
+        BGImage.ScaleType = Enum.ScaleType.Stretch
         BGImage.Image = ""
-        BGImage.ZIndex = 0                                -- detras de todo lo demas
+        BGImage.ZIndex = 0
         BGImage.Parent = MainFrame
 
         task.spawn(function()
@@ -471,10 +437,10 @@ function Library:CreateWindow(title, wmText, options)
             if BGImage and BGImage.Parent then
                 if asset then
                     BGImage.Image = asset
-                    MainFrame.BackgroundTransparency = 0
+                    MainFrame.BackgroundTransparency = 1        -- ✅ FIX: frame transparente, se ve la foto
                     if ContentArea then ContentArea.BackgroundTransparency = 0.35 end
                 else
-                    Library.BackgroundEnabled = false     -- fallo la carga: vuelve el fondo solido
+                    Library.BackgroundEnabled = false
                     MainFrame.BackgroundTransparency = 0
                     if ContentArea then ContentArea.BackgroundTransparency = 0 end
                     if TitleBar then TitleBar.BackgroundTransparency = 0 end
@@ -691,7 +657,7 @@ function Library:CreateWindow(title, wmText, options)
     TitleText.Parent = TitleBar
 
     local Header = {
-        Padding = 12,                                  -- px entre el link y el borde
+        Padding = 12,
         Avatar = true,
         UserId = Players.LocalPlayer.UserId,
         DiscordText = nil,
@@ -737,7 +703,7 @@ function Library:CreateWindow(title, wmText, options)
         TitleText.Size = UDim2.new(0, w, 1, 0)
     end
 
-    local RefreshOpenIcon -- forward: lo define el bloque del boton flotante
+    local RefreshOpenIcon
 
     function WindowData:SetDiscord(text, url)
         Header.DiscordText = text
@@ -778,8 +744,8 @@ function Library:CreateWindow(title, wmText, options)
     MinBtn.Name = "MinimizeButton"
     MinBtn.AnchorPoint = Vector2.new(1, 0.5)
     MinBtn.Position = UDim2.new(1, -Header.Padding, 0, 42)
-    MinBtn.Size = UDim2.fromOffset(24, 24)       -- area de click, sin fondo
-    MinBtn.BackgroundTransparency = 1            -- invisible: solo se ve la rayita
+    MinBtn.Size = UDim2.fromOffset(24, 24)
+    MinBtn.BackgroundTransparency = 1
     MinBtn.BorderSizePixel = 0
     MinBtn.AutoButtonColor = false
     MinBtn.Text = ""
@@ -811,7 +777,7 @@ function Library:CreateWindow(title, wmText, options)
     OpenButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     OpenButton.BorderSizePixel = 0
     OpenButton.AutoButtonColor = false
-    OpenButton.Text = ""                       -- el nombre va en su propio label, no en el boton
+    OpenButton.Text = ""
     OpenButton.Visible = false
     OpenButton.Active = true
     OpenButton.Draggable = true
@@ -822,10 +788,10 @@ function Library:CreateWindow(title, wmText, options)
     OpenStroke.Color = Library.Theme.Accent
     OpenStroke.Thickness = 1
 
-    local OPEN_ICON_PAD   = 9                          -- margen izquierdo
-    local OPEN_ICON_SIZE  = 22                         -- diametro de la foto
-    local OPEN_GAP        = 14                         -- aire entre foto y nombre
-    local OPEN_RIGHT_PAD  = 18                         -- margen derecho
+    local OPEN_ICON_PAD   = 9
+    local OPEN_ICON_SIZE  = 22
+    local OPEN_GAP        = 14
+    local OPEN_RIGHT_PAD  = 18
     local OPEN_TEXT_LEFT  = OPEN_ICON_PAD + OPEN_ICON_SIZE + OPEN_GAP
 
     local OpenIcon = Instance.new("ImageLabel")
@@ -965,7 +931,7 @@ function Library:CreateWindow(title, wmText, options)
         local tw = TweenService:Create(OpenScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.85 })
         tw:Play()
         tw.Completed:Wait()
-        if myToken ~= pillToken then return end   -- se volvio a minimizar: no lo escondas
+        if myToken ~= pillToken then return end
         OpenButton.Visible = false
     end
 
@@ -993,14 +959,14 @@ function Library:CreateWindow(title, wmText, options)
         local list = CaptureVisuals()
 
         MainScale.Scale = baseScale
-        ApplyFade(list, 1)                  -- invisible antes de mostrarse
+        ApplyFade(list, 1)
         MainFrame.Visible = true
 
         task.spawn(HideOpenButton)
         task.spawn(function()
             local done = FadeTo(list, 1, 0, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             MainScale.Scale = baseScale
-            if done then CaptureVisuals(true) end   -- refresca con lo nuevo ya visible
+            if done then CaptureVisuals(true) end
             ClampToScreen()
         end)
     end
@@ -1076,7 +1042,7 @@ function Library:CreateWindow(title, wmText, options)
     TabBar.Size = UDim2.new(1, -46, 0, 25)
     TabBar.Position = UDim2.new(0, 10, 0, 30)
     TabBar.BackgroundTransparency = 1
-    TabBar.BorderSizePixel = 1
+    TabBar.BorderSizePixel = 0
     TabBar.ScrollBarThickness = 0
     TabBar.ScrollBarImageTransparency = 1
     TabBar.ScrollingDirection = Enum.ScrollingDirection.X
@@ -1095,7 +1061,7 @@ function Library:CreateWindow(title, wmText, options)
     ContentArea.Position = UDim2.new(0, 10, 0, 60)
     ContentArea.BackgroundColor3 = Library.Theme.DarkBG
     ContentArea.BackgroundTransparency = Library.BackgroundEnabled and 0.35 or 0
-    ContentArea.BorderSizePixel = 1
+    ContentArea.BorderSizePixel = 0
     ContentArea.ClipsDescendants = true
     ContentArea.Parent = MainFrame
     Instance.new("UIStroke", ContentArea).Color = Library.Theme.Border
@@ -1475,7 +1441,7 @@ function Library:CreateWindow(title, wmText, options)
                 local name = options.Name or "Slider"
                 local min = tonumber(options.Min) or 0
                 local max = tonumber(options.Max) or 100
-                if max <= min then max = min + 1 end        -- sin division entre cero
+                if max <= min then max = min + 1 end
                 local increment = tonumber(options.Increment) or 1
                 if increment <= 0 then increment = 1 end
                 local current = math.clamp(tonumber(options.Default) or min, min, max)
@@ -1976,7 +1942,6 @@ function Library:CreateWindow(title, wmText, options)
                 end)
             end
 
-            -- WallpaperAsset vive a nivel de libreria (arriba), lo usa el fondo de la ventana y CreateWallpaper
             function GBData:CreateWallpaper(options)
                 options = options or {}
                 local Wall = {}
@@ -2019,7 +1984,7 @@ function Library:CreateWindow(title, wmText, options)
                 Img.Size = UDim2.fromScale(1, 1)
                 Img.BackgroundTransparency = 1
                 Img.Image = ""
-                Img.ScaleType = Enum.ScaleType.Crop       -- llena el cuadro sin estirar
+                Img.ScaleType = Enum.ScaleType.Crop
                 Img.Parent = Holder
 
                 local Hint = Instance.new("TextLabel")
